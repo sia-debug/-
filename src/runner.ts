@@ -13,9 +13,9 @@ import { saveScreenshot, ensureDir } from './storage';
 const TEST_URL =
   'https://www.16personalities.com/ko/%EB%AC%B4%EB%A3%8C-%EC%84%B1%EA%B2%A9-%EC%9C%A0%ED%98%95-%EA%B2%80%EC%82%AC';
 
-// 결과 페이지 URL 패턴: /ko/결과/{type}/{variant}/x/{code}
+// 결과 페이지 URL 패턴: /ko/결과/{type}/{variant}/x/{code} 또는 /profiles/{type}/x/{code}
 // URL-encoded: %EA%B2%B0%EA%B3%BC = 결과
-const RESULT_URL_RE = /%EA%B2%B0%EA%B3%BC|\/results?\//i;
+const RESULT_URL_RE = /%EA%B2%B0%EA%B3%BC|\/results?\/|\/profiles?\//i;
 
 // ──────────────────────────────────────────────
 // 시트 값 1~7 → 라디오 value 속성 -3~3
@@ -35,7 +35,7 @@ function toRadioValue(sheetValue: number): string {
 /** 성격 유형 영어 이름 → 한국어 이름 */
 const TYPE_NAME_KO: Record<string, string> = {
   // 분석가 (Analysts)
-  Architect:    '건축가',
+  Architect:    '전략가',
   Logician:     '논리술사',
   Commander:    '통솔자',
   Debater:      '변론가',
@@ -55,7 +55,7 @@ const TYPE_NAME_KO: Record<string, string> = {
   Entrepreneur: '사업가',
   Entertainer:  '연예인',
   // 이미 한국어인 경우 (페이지가 한국어일 때)
-  건축가: '건축가', 논리술사: '논리술사', 통솔자: '통솔자', 변론가: '변론가',
+  전략가: '전략가', 논리술사: '논리술사', 통솔자: '통솔자', 변론가: '변론가',
   옹호자: '옹호자', 중재자:   '중재자',   선도자: '선도자', 활동가: '활동가',
   현실주의자: '현실주의자', 수호자: '수호자', 경영자: '경영자', 집정관: '집정관',
   장인: '장인', 모험가: '모험가', 사업가: '사업가', 연예인: '연예인',
@@ -307,15 +307,15 @@ export async function runTest(
         await fieldsets
           .nth(i)
           .locator(`input[type="radio"][value="${radioValue}"]`)
-          .click({ timeout: 8_000 });
+          .click({ timeout: 15_000 });
 
-        await page.waitForTimeout(80); // 애니메이션 대기
+        await page.waitForTimeout(150); // 애니메이션 대기
       }
 
       // 다음 / 제출 버튼 클릭
       const actionBtn = page.locator('button.button--action').first();
-      await actionBtn.waitFor({ state: 'visible', timeout: 8_000 });
-      await actionBtn.click({ timeout: 8_000 });
+      await actionBtn.waitFor({ state: 'visible', timeout: 15_000 });
+      await actionBtn.click({ timeout: 15_000 });
 
       // 마지막 페이지가 아니면 다음 페이지 첫 문항 등장 확인
       if (pageNum < TOTAL_PAGES - 1) {
@@ -344,7 +344,7 @@ export async function runTest(
     let resultUrl = page.url();
     if (!resultUrl.includes('/ko/')) {
       const koUrl = resultUrl.replace(
-        /https:\/\/www\.16personalities\.com\/(profile\/)?/,
+        /https:\/\/www\.16personalities\.com\/(profiles?\/)?/,
         'https://www.16personalities.com/ko/%EA%B2%B0%EA%B3%BC/'
       );
       logger.info(`영어 결과 페이지 감지 → 한국어로 이동: ${koUrl}`);
