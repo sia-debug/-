@@ -83,9 +83,11 @@ const TRAIT_NAME_KO: Record<string, string> = {
 // → "성격유형: ENFJ-T(선도자)"
 // ──────────────────────────────────────────────
 async function extractResultType(page: Page): Promise<string> {
-  const typeCode = (
-    await page.locator('h1').first().innerText({ timeout: 10_000 })
-  ).trim().toUpperCase();
+  // 사이트 개편 대응: h1이 "여러분의 성격 유형:\nADVOCATE\nINFJ-A(옹호자)" 형태로 바뀜
+  // → h1 안에서 "코드(이름)" 패턴을 직접 찾는다. 없으면 아래 기존 방식으로 폴백.
+  const h1Text = await page.locator('h1').first().innerText({ timeout: 10_000 });
+  const codeMatch = h1Text.match(/\b([A-Z]{4}-[AT])\b/i);
+  const typeCode = codeMatch ? codeMatch[1].toUpperCase() : h1Text.trim().toUpperCase();
 
   const title     = await page.title();
   const nameMatch = title.match(/\(([^)]+)\)/);
@@ -249,16 +251,10 @@ export async function runTest(
   const context = await browser.newContext({
     viewport:  { width: 1280, height: 900 },
     locale:    'ko-KR',
-    // 실제 Chrome 브라우저처럼 보이도록 User-Agent 설정
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    extraHTTPHeaders: {
-      'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-    },
-  });
-
-  // navigator.webdriver 속성 제거 (봇 감지 우회)
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    // ⚠️ User-Agent / Accept-Language 헤더 / navigator.webdriver 숨김 스크립트는 일부러 넣지 않음.
+    //    이 설정들이 있으면 16personalities가 같은 답변에도 다른 결과(외향·내향, 계획·탐구 %,
+    //    경계값이면 유형 글자까지)를 내는 것이 확인됨 (2026-11 검증: 이 설정 없을 때 사람이
+    //    실제 마우스로 입력한 결과와 퍼센트까지 일치).
   });
 
   const page = await context.newPage();

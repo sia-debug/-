@@ -38,6 +38,44 @@ export async function getSheetClient(): Promise<sheets_v4.Sheets> {
 }
 
 // ──────────────────────────────────────────────
+// 설문앱 문항 번호 → 16personalities 공식 문항 번호 (1-based)
+//  - 시트 Q1~Q60은 설문앱(survey-app) 순서로 저장됨
+//  - 공식 사이트는 문항 순서가 다르므로, 입력 전에 공식 순서로 재배열해야 함
+//  - 인덱스 0 = 설문앱 1번, 값 = 해당 문항의 공식 번호
+//  - 문구는 의도적으로 일부 다르게 쓰지만, 의미가 같은 문항끼리 짝지음
+// ──────────────────────────────────────────────
+export const SURVEY_TO_OFFICIAL: readonly number[] = [
+   1, 42, 28,  9, 40, 41, 30, 18, 59, 55,
+  16, 17, 13, 14, 15, 11, 12,  8, 19, 20,
+  21, 22, 23, 24, 25, 26, 27,  3, 29,  7,
+  31, 32, 33, 34, 35, 36, 37, 38, 39,  5,
+   6,  2, 43, 44, 45, 46, 47, 48, 49, 50,
+  51, 52, 53, 54, 10, 56, 57, 58,  4, 60,
+];
+
+/** 설문앱 순서 답변(60개) → 공식 사이트 순서 답변(60개) */
+export function toOfficialOrder(surveyAnswers: number[]): number[] {
+  if (surveyAnswers.length !== TOTAL_QUESTIONS) {
+    throw new Error(`답변 수 오류: 기대 ${TOTAL_QUESTIONS}개, 실제 ${surveyAnswers.length}개`);
+  }
+  const official: number[] = new Array(TOTAL_QUESTIONS);
+  surveyAnswers.forEach((val, i) => {
+    official[SURVEY_TO_OFFICIAL[i] - 1] = val;
+  });
+  return official;
+}
+
+// 모듈 로드 시 변환표가 1~60을 중복 없이 모두 포함하는지 검사
+(() => {
+  const seen = new Set(SURVEY_TO_OFFICIAL);
+  const ok =
+    SURVEY_TO_OFFICIAL.length === TOTAL_QUESTIONS &&
+    seen.size === TOTAL_QUESTIONS &&
+    SURVEY_TO_OFFICIAL.every((n) => Number.isInteger(n) && n >= 1 && n <= TOTAL_QUESTIONS);
+  if (!ok) throw new Error('SURVEY_TO_OFFICIAL 변환표가 올바르지 않습니다 (1~60 중복/누락)');
+})();
+
+// ──────────────────────────────────────────────
 // 특정 행 데이터 읽기
 // ──────────────────────────────────────────────
 export async function getRowData(
@@ -71,8 +109,8 @@ export async function getRowData(
   return {
     rowIndex:    rowNumber,
     name:        (row[SHEET_COLS.NAME] ?? '').trim(),
-    jobPosition: (row[SHEET_COLS.JOB]  ?? '').trim(),
-    answers,
+    jobPosition: '',
+    answers: toOfficialOrder(answers), // 공식 사이트 문항 순서로 재배열
     status,
   };
 }
