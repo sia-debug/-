@@ -4,6 +4,7 @@ dotenv.config();
 
 import { createServer } from './server';
 import { startSubscriber } from './subscriber';
+import { startPoller } from './poller';
 import { logger } from './logger';
 
 const PORT          = parseInt(process.env['PORT'] ?? '8080', 10);
@@ -29,4 +30,7 @@ app.listen(PORT, () => {
   if (USE_PUBSUB) {
     startSubscriber();
   }
+
+  // 5분마다 PENDING 행 자동 처리 (Pub/Sub 누락 대비)
+  startPoller();
 });

@@ -352,7 +352,21 @@ export async function runTest(
     const resultType   = await extractResultType(page);
     const resultTraits = await extractTraits(page);
 
-    return { resultType, resultTraits, resultUrl };
+    // ── 결과 화면 캡처 (슬랙 첨부용) ──
+    //    실패해도 검사 결과 기록은 막지 않는다.
+    let screenshotPath: string | undefined;
+    try {
+      await page.waitForTimeout(2500); // 퍼센트 막대 애니메이션 대기
+      ensureDir(screenshotDir);
+      const safeLabel = rowLabel.replace(/[^\w가-힣-]/g, '_');
+      const p = path.join(screenshotDir, `result_${safeLabel}_${Date.now()}.png`);
+      await page.screenshot({ path: p, clip: { x: 0, y: 0, width: 1280, height: 900 } });
+      screenshotPath = p;
+    } catch (e) {
+      logger.warn('결과 화면 캡처 실패 (결과 기록은 계속 진행)');
+    }
+
+    return { resultType, resultTraits, resultUrl, screenshotPath };
   } catch (err) {
     await captureError(page, screenshotDir, rowLabel);
     throw err;

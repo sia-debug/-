@@ -8,6 +8,7 @@ import {
 } from './sheets';
 import { runTest } from './runner';
 import { logger } from './logger';
+import { notifyResult } from './notify';
 import { ProcessRequest, ProcessResponse } from './types';
 
 // ──────────────────────────────────────────────
@@ -158,6 +159,11 @@ export function createServer(): express.Application {
         `  BM → ${result.resultType}\n` +
         `  BN → ${result.resultTraits}`
       );
+
+      await notifyResult({
+        client: sheetsClient, spreadsheetId, rowNumber, sheetName,
+        name: rowData.name, timestamp: rowData.timestamp, result,
+      });
 
       const response: ProcessResponse = {
         success:      true,

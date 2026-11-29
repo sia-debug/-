@@ -108,6 +108,7 @@ export async function getRowData(
 
   return {
     rowIndex:    rowNumber,
+    timestamp:   (row[SHEET_COLS.TIMESTAMP] ?? '').trim(),
     name:        (row[SHEET_COLS.NAME] ?? '').trim(),
     jobPosition: '',
     answers: toOfficialOrder(answers), // 공식 사이트 문항 순서로 재배열
@@ -163,6 +164,40 @@ export async function updateRowSuccess(
     range:            `${rangePrefix}${startCol}${rowNumber}:${endCol}${rowNumber}`,
     valueInputOption: 'RAW',
     requestBody:      { values: [['DONE', resultType, resultTraits, resultUrl, now]] },
+  });
+}
+
+// ──────────────────────────────────────────────
+// 슬랙 발송 완료 표시 (중복 발송 방지)
+// ──────────────────────────────────────────────
+export async function isSlackSent(
+  client:        sheets_v4.Sheets,
+  spreadsheetId: string,
+  rowNumber:     number,
+  sheetName?:    string,
+): Promise<boolean> {
+  const col         = colLetter(SHEET_COLS.SLACK_SENT);
+  const rangePrefix = sheetName ? `'${sheetName}'!` : '';
+  const res = await client.spreadsheets.values.get({
+    spreadsheetId, range: `${rangePrefix}${col}${rowNumber}`,
+  });
+  return String(res.data.values?.[0]?.[0] ?? '').trim() !== '';
+}
+
+export async function markSlackSent(
+  client:        sheets_v4.Sheets,
+  spreadsheetId: string,
+  rowNumber:     number,
+  sheetName?:    string,
+): Promise<void> {
+  const col         = colLetter(SHEET_COLS.SLACK_SENT);
+  const rangePrefix = sheetName ? `'${sheetName}'!` : '';
+  const now         = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
+  await client.spreadsheets.values.update({
+    spreadsheetId,
+    range:            `${rangePrefix}${col}${rowNumber}`,
+    valueInputOption: 'RAW',
+    requestBody:      { values: [[`SENT ${now}`]] },
   });
 }
 

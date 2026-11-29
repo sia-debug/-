@@ -7,3 +7,7 @@ logs/
 *.log
 .DS_Store
 .claude/
+
+# 지원자 개인정보가 들어간 일회성 스크립트 (공개 저장소에 올리지 않음)
+src/oneshot.ts
+src/writeback.ts

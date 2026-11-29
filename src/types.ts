@@ -23,6 +23,7 @@ export const SHEET_COLS = {
   RESULT_TRAITS: 64,  // BM 성격특성 비율
   RESULT_URL:    65,  // BN 결과 URL
   PROCESSED_AT:  66,  // BO 처리 완료 시각
+  SLACK_SENT:    67,  // BP 슬랙 발송 완료 표시 (중복 발송 방지)
 } as const;
 
 export const TOTAL_QUESTIONS    = 60;
@@ -38,6 +39,8 @@ export type ProcessStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED';
 /** 시트에서 읽어온 응답 행 */
 export interface SurveyRow {
   rowIndex:    number;
+  /** 설문 제출 시각 (시트 A열 문자열) */
+  timestamp?:  string;
   name:        string;
   jobPosition: string;
   answers:     number[];    // 길이 60, 값 1~7
@@ -52,6 +55,8 @@ export interface TestResult {
   resultTraits: string;
   /** 결과 페이지 URL */
   resultUrl:    string;
+  /** 결과 화면 캡처 파일 경로 (슬랙 첨부용, 캡처 실패 시 없음) */
+  screenshotPath?: string;
 }
 
 /** POST /process 요청 바디 */

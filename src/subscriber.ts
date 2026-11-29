@@ -15,6 +15,7 @@ import * as https from 'https';
 import { getSheetClient, getRowData, updateRowStatus, updateRowSuccess, updateRowFailed } from './sheets';
 import { runTest } from './runner';
 import { logger } from './logger';
+import { notifyResult } from './notify';
 
 const PROJECT_ID        = process.env['GCP_PROJECT_ID']      ?? 'personalities-automation';
 const SUBSCRIPTION_NAME = process.env['PUBSUB_SUBSCRIPTION']  ?? 'form-submissions-mac';
@@ -189,14 +190,12 @@ async function handleMessage(message: Message): Promise<void> {
       SHEET_NAME,
     );
 
-    // 슬랙 알림 발송
-    await sendSlackNotification(
-      row.name,
-      row.jobPosition,
-      result.resultType,
-      result.resultTraits,
-      result.resultUrl
-    );
+    // 슬랙 알림 발송 (새 형식: notify.ts — SLACK_ENABLED=true 일 때만, 기본 꺼짐)
+    // ※ 예전 Webhook 알림(sendSlackNotification)은 형식이 달라 더 이상 호출하지 않음
+    await notifyResult({
+      client: sheetsClient, spreadsheetId, rowNumber, sheetName: SHEET_NAME,
+      name: row.name, timestamp: row.timestamp, result,
+    });
 
     logger.info(
       `Row ${rowNumber} → DONE\n` +

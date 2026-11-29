@@ -58,6 +58,10 @@
   .reassure { margin: 12px 0 0; padding: 18px 20px; border-radius: 20px; background: var(--red-tint); display: flex; flex-direction: column; gap: 4px; }
   .reassure b { font-size: 17px; font-weight: 800; color: var(--red); letter-spacing: -0.03em; }
   .reassure span { font-size: 15px; color: var(--ink-2); font-weight: 500; }
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 200; }
+  .facts.guide { margin-top: 12px; }
+  .facts.guide .fact { flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px 0; }
+  .facts.guide .fact b { text-align: left; font-size: 16px; line-height: 1.5; word-break: keep-all; }
   .help { margin: 16px 4px 0; font-size: 14px; color: var(--gray-2); font-weight: 500; line-height: 1.6; word-break: keep-all; }
 
   .tfield { display: block; margin-top: 36px; }
@@ -74,6 +78,8 @@
   .btn:active { transform: scale(.97); }
   .btn-primary { background: var(--red); color: #fff; }
   .btn-primary:hover { background: var(--red-dark); }
+  .btn-primary:disabled { background: #E5E8EB; color: #B0B8C1; cursor: default; }
+  .btn-primary:disabled:active { transform: none; }
   .btn-ghost { background: var(--fill); color: var(--ink-2); flex: 1; }
   .btn-ghost:hover { background: #E8EBED; }
   .btn-wide { flex: 2; }
@@ -239,7 +245,7 @@
         <div class="fact"><span>문항 수</span><b>60문항</b></div>
         <div class="fact"><span>소요 시간</span><b>약 7분</b></div>
       </div>
-      <div class="reassure"><b>이 검사는 인터뷰 당락과 무관해요.</b><span>부담 없이 편하게 응해주세요.</span></div>
+      <div class="reassure"><b>이 검사는 인터뷰 당락과 무관합니다.</b><span>부담 없이 편하게 응해주세요.</span></div>
       <p class="help">각 문항을 읽고 본인과 가장 가까운 정도를 빠르게 선택해주세요.</p>
 
       <label class="tfield">
@@ -341,14 +347,21 @@
   <section id="step-finish" class="step finish hidden">
     <div class="scroll">
       <div class="finish-ico"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>
-      <h1>검사가 모두<br>완료되었어요</h1>
-      <p class="sub">소중한 응답 감사드립니다.</p>
-      <div class="notice">조금만 더 대기해주시면 인재영입담당자가 내려와 <b>면접실로 안내</b>드릴 예정입니다.</div>
+      <h1>검사가 모두<br>완료되었습니다</h1>
+      <p class="sub">고생하셨습니다.<br>소중한 응답 감사드립니다.</p>
+      <div class="notice">조금만 더 대기해주시면 채용담당자가 내려와 <b>면접실로 안내</b>드릴 예정입니다.</div>
+      <div class="facts guide">
+        <div class="fact"><span>화장실</span><b>라운지 TV 왼쪽 문으로 들어가시면 됩니다 :)</b></div>
+        <div class="fact"><span>물 · 커피</span><b>입구 쪽 커피라운지에서 자유롭게 이용하시면 됩니다 ☕</b></div>
+      </div>
+      <p class="help">음료는 면접실에도 준비되어 있으니 참고해주세요!</p>
     </div>
     <div class="cta"><button class="btn btn-ghost" onclick="resetSurvey()">처음으로</button></div>
   </section>
 
 </div>
+
+<canvas id="confetti" aria-hidden="true"></canvas>
 
 <!-- 전체 문항 시트 -->
 <div id="sheet" class="overlay hidden" role="dialog" aria-modal="true" onclick="if(event.target===this)closeSheet()">
@@ -531,11 +544,17 @@ function handleSelect(val) {
 
 function updateCompletionUI() {
   const left = results.filter(r => r === null).length;
+  const curId = shuffledQuestions[currentIdx].id;
+  const otherMissing = left - (results[curId] === null ? 1 : 0);
   const skipped = shuffledQuestions.filter((q, i) => results[q.id] === null && seen.has(q.id) && i !== currentIdx).length;
   const isLast = currentIdx === 59;
-  $('submit-btn').classList.toggle('hidden', left > 0);
-  $('review-missing-btn').classList.toggle('hidden', !(left > 0 && isLast));
-  $('review-missing-btn').textContent = skipped > 0 ? `Pass한 ${skipped}문항 풀러 가기` : `남은 ${left}문항 풀러 가기`;
+  const submit = $('submit-btn'), review = $('review-missing-btn');
+  // 제출: 전부 답했을 때 / 마지막 문항에서 (현재 문항만 남았으면 비활성)
+  submit.classList.toggle('hidden', !(left === 0 || (isLast && otherMissing === 0)));
+  submit.disabled = left > 0;
+  // 빠진 문항 보기: 마지막 문항에서 '다른' 안 푼 문항이 있을 때
+  review.classList.toggle('hidden', !(isLast && otherMissing > 0));
+  review.textContent = skipped > 0 ? `Pass한 ${skipped}문항 풀러 가기` : `남은 ${otherMissing}문항 풀러 가기`;
   $('skip-btn').classList.toggle('hidden', isLast);
 }
 
@@ -563,12 +582,48 @@ async function submitSurvey() {
   if (ok) finishSurvey();
 }
 
+
+/* ---------- 완료 축하 효과 (컨페티) ---------- */
+function celebrate() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = $('confetti'), ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.width = innerWidth * dpr, H = cv.height = innerHeight * dpr;
+  const colors = ['#BD1E2D', '#E27E86', '#FFB020', '#333D4B', '#B0B8C1', '#FFD9DC'];
+  const parts = [];
+  const burst = (x, dir) => {
+    for (let i = 0; i < 70; i++) {
+      const a = (-Math.PI / 2) + dir * (Math.random() * 0.9) + (Math.random() - 0.5) * 0.3;
+      const v = (10 + Math.random() * 14) * dpr;
+      parts.push({ x: x * W, y: H * 0.78, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        w: (6 + Math.random() * 7) * dpr, h: (9 + Math.random() * 9) * dpr,
+        r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.4,
+        c: colors[(Math.random() * colors.length) | 0], life: 0 });
+    }
+  };
+  burst(0.12, 1); burst(0.88, -1);
+  setTimeout(() => { burst(0.3, 0.6); burst(0.7, -0.6); }, 260);
+  const start = performance.now();
+  (function tick(now) {
+    ctx.clearRect(0, 0, W, H);
+    parts.forEach(p => {
+      p.vy += 0.38 * dpr; p.vx *= 0.985; p.vy *= 0.99;
+      p.x += p.vx; p.y += p.vy; p.r += p.vr; p.life++;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+      ctx.globalAlpha = Math.max(0, 1 - p.life / 150);
+      ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+    });
+    if (now - start < 2800) requestAnimationFrame(tick); else ctx.clearRect(0, 0, W, H);
+  })(start);
+}
+
 function resetSurvey() { location.reload(); }
 
 function finishSurvey() {
   $('step-question').classList.add('hidden');
   $('step-finish').classList.remove('hidden');
   $('progress-bar').style.width = '100%';
+  celebrate();
 
   const scriptUrl = 'https://script.google.com/macros/s/AKfycbyggaMS3YF9KyX5WDq46SlmPayqMIv6rZq61IxkTkRex004Ix5icKtdTs-P-o32iByRVQ/exec';
   const payload = { name: $('user-name').value, results: results };
