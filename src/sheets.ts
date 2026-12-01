@@ -59,7 +59,7 @@ export const SURVEY_TO_OFFICIAL: readonly number[] = [
  * .env 의 SURVEY_ORDER_SWITCH_AT 로 덮어쓸 수 있음.
  */
 export const SURVEY_ORDER_SWITCH_AT =
-  process.env['SURVEY_ORDER_SWITCH_AT']?.trim() || '2099-01-01 00:00:00'; // 배포 때 실제 시각으로 확정
+  process.env['SURVEY_ORDER_SWITCH_AT']?.trim() || '2026-12-01 22:05:40'; // 새 설문(공식 순서) 배포 완료 시각 (KST)
 
 export function isLegacySurveyOrder(submittedAt: string): boolean {
   // 시각을 읽지 못하면 안전하게(예전 순서로) 처리하지 않고 번호 그대로 두면 틀릴 수 있어,
