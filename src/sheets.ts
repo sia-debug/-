@@ -53,6 +53,21 @@ export const SURVEY_TO_OFFICIAL: readonly number[] = [
   51, 52, 53, 54, 10, 56, 57, 58,  4, 60,
 ];
 
+/**
+ * 설문 문항 순서를 공식 순서와 같게 바꾼 시각 (한국 시간, 시트 A열과 같은 "yyyy-MM-dd HH:mm:ss" 형식).
+ * 이 시각 이전에 제출된 행은 예전 순서라서 toOfficialOrder 로 변환해야 한다.
+ * .env 의 SURVEY_ORDER_SWITCH_AT 로 덮어쓸 수 있음.
+ */
+export const SURVEY_ORDER_SWITCH_AT =
+  process.env['SURVEY_ORDER_SWITCH_AT']?.trim() || '2099-01-01 00:00:00'; // 배포 때 실제 시각으로 확정
+
+export function isLegacySurveyOrder(submittedAt: string): boolean {
+  // 시각을 읽지 못하면 안전하게(예전 순서로) 처리하지 않고 번호 그대로 두면 틀릴 수 있어,
+  // 읽지 못한 경우에만 예전 순서로 간주한다.
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(submittedAt)) return true;
+  return submittedAt < SURVEY_ORDER_SWITCH_AT;
+}
+
 /** 설문앱 순서 답변(60개) → 공식 사이트 순서 답변(60개) */
 export function toOfficialOrder(surveyAnswers: number[]): number[] {
   if (surveyAnswers.length !== TOTAL_QUESTIONS) {
@@ -111,7 +126,11 @@ export async function getRowData(
     timestamp:   (row[SHEET_COLS.TIMESTAMP] ?? '').trim(),
     name:        (row[SHEET_COLS.NAME] ?? '').trim(),
     jobPosition: '',
-    answers: toOfficialOrder(answers), // 공식 사이트 문항 순서로 재배열
+    // 설문 문항 순서가 공식 순서로 바뀐 시각(SURVEY_ORDER_SWITCH_AT) 이전에 제출된 행은
+    // 예전 순서(21개 문항 번호가 다름)라서 변환하고, 이후 행은 번호 그대로 사용한다.
+    answers: isLegacySurveyOrder((row[SHEET_COLS.TIMESTAMP] ?? '').trim())
+      ? toOfficialOrder(answers)
+      : answers,
     status,
   };
 }

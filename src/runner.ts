@@ -224,9 +224,99 @@ async function captureError(
 }
 
 // ──────────────────────────────────────────────
-// 메인: Playwright로 테스트 수행
+// 공식 사이트 문항 세트 확인
+//  16personalities 는 방문마다 서로 다른 문항 세트를 보여줄 때가 있다
+//  (2026-12 확인: 60문항 중 10개 자리가 완전히 다른 "성취·완벽주의" 문항으로 바뀐 세트 B).
+//  우리 설문은 세트 A 와 번호까지 같으므로, 세트 B 가 나오면 답이 엉뚱한 문항에 들어가
+//  결과가 조용히 틀어진다 → 세트 A 가 아니면 이 방문은 버리고 새로 시작한다.
+// ──────────────────────────────────────────────
+class VariantMismatchError extends Error {}
+
+/** 세트 A 에서 B 와 문항이 달라지는 10개 자리(공식 번호)와, 그 문항에 들어 있는 핵심 단어 */
+const VARIANT_A_KEYWORDS: Record<number, string> = {
+  6: '전화', 8: '솔직', 15: '보일지', 22: '소설', 25: '주장',
+  26: '사교', 35: '다시 생각', 44: '원래 계획', 54: '추가적인 근거', 57: '창의적인 해결책',
+};
+
+let surveyTextsCache: string[] | null | undefined;
+/** 우리 설문(공식 번호 순서) 문구. 파일을 못 읽으면 null → 핵심 단어 검사만 수행 */
+function loadSurveyTexts(): string[] | null {
+  if (surveyTextsCache !== undefined) return surveyTextsCache;
+  try {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'survey-app', 'index.html'), 'utf8');
+    const m = /const rawQuestions = (\[.*?\]);/s.exec(html);
+    const arr: string[] = JSON.parse(m![1]).map((q: string) => q.replace(/^\d+\.\s+/, ''));
+    surveyTextsCache = arr.length === TOTAL_QUESTIONS ? arr : null;
+  } catch {
+    surveyTextsCache = null;
+  }
+  return surveyTextsCache;
+}
+
+function bigrams(s: string): Map<string, number> {
+  const t = s.replace(/\s+/g, '');
+  const m = new Map<string, number>();
+  for (let i = 0; i < t.length - 1; i++) { const g = t.slice(i, i + 2); m.set(g, (m.get(g) ?? 0) + 1); }
+  return m;
+}
+function dice(a: string, b: string): number {
+  const A = bigrams(a), B = bigrams(b);
+  let x = 0, n = 0, m = 0;
+  for (const [g, c] of A) { n += c; x += Math.min(c, B.get(g) ?? 0); }
+  for (const c of B.values()) m += c;
+  return n + m === 0 ? 0 : (2 * x) / (n + m);
+}
+
+/** 현재 페이지의 문항이 세트 A 인지 확인 (아니면 VariantMismatchError) */
+async function assertExpectedVariant(page: Page, startIdx: number, count: number): Promise<void> {
+  const fieldsets = page.locator('fieldset[class*="question"]');
+  const ours = loadSurveyTexts();
+  for (let i = 0; i < count; i++) {
+    const legend = (await fieldsets.nth(i).locator('legend').innerText()).replace(/\s+/g, ' ');
+    const mm = /질문\s*(\d+)\/60\s*(.*)$/.exec(legend);
+    if (!mm) continue;
+    const no = parseInt(mm[1], 10);
+    const text = mm[2];
+    if (no !== startIdx + i + 1) {
+      throw new VariantMismatchError(`문항 번호 순서가 예상과 다릅니다 (화면 ${no}번 / 기대 ${startIdx + i + 1}번)`);
+    }
+    const kw = VARIANT_A_KEYWORDS[no];
+    if (kw && !text.includes(kw)) {
+      throw new VariantMismatchError(`공식 ${no}번 문항이 예상(세트 A)과 다릅니다`);
+    }
+    // 핵심 단어로 확인하는 10개 자리는 우리 문구를 일부러 다르게 써서(예: "전화 걸기를 꺼린다")
+    // 유사도로는 세트 A/B 를 구분할 수 없다. 나머지 50개 자리만 유사도로 확인한다
+    // (정상 세트 A 의 최소 유사도 0.42 → 기준 0.3).
+    if (!kw && ours && dice(ours[no - 1], text) < 0.3) {
+      throw new VariantMismatchError(`공식 ${no}번 문항이 우리 설문과 너무 다릅니다 (유사도 낮음)`);
+    }
+  }
+}
+
+// ──────────────────────────────────────────────
+// 메인: Playwright로 테스트 수행 (세트 B 가 나오면 새로 시작해서 다시 시도)
 // ──────────────────────────────────────────────
 export async function runTest(
+  answers:       number[],
+  screenshotDir: string,
+  rowLabel:      string,
+  headless       = true,
+): Promise<TestResult> {
+  const MAX_ATTEMPTS = 8;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await runTestOnce(answers, screenshotDir, rowLabel, headless);
+    } catch (err) {
+      if (err instanceof VariantMismatchError && attempt < MAX_ATTEMPTS) {
+        logger.warn(`공식 사이트가 다른 문항 세트를 보여줘서 새로 시작합니다 (${attempt}/${MAX_ATTEMPTS}): ${err.message}`);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+async function runTestOnce(
   answers:       number[],
   screenshotDir: string,
   rowLabel:      string,
@@ -287,6 +377,9 @@ export async function runTest(
 
       const fieldsets = page.locator('fieldset[class*="question"]');
       const count     = await fieldsets.count();
+
+      // 첫 문항을 누르기 전에 이 페이지의 문항이 세트 A 인지 확인
+      await assertExpectedVariant(page, startIdx, count);
 
       logger.row(
         parseInt(rowLabel.split('_')[0] ?? '0', 10),
@@ -368,7 +461,9 @@ export async function runTest(
 
     return { resultType, resultTraits, resultUrl, screenshotPath };
   } catch (err) {
-    await captureError(page, screenshotDir, rowLabel);
+    if (!(err instanceof VariantMismatchError)) {
+      await captureError(page, screenshotDir, rowLabel); // 문항 세트 재시도는 오류 캡처 생략
+    }
     throw err;
   } finally {
     await browser.close();
